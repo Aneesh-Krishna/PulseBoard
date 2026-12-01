@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="PulseBoard.Api/PulseBoard.Api.csproj" />
+  <Project Path="PulseBoard.Data/PulseBoard.Data.csproj" />
+  <Project Path="PulseBoard.Tests/PulseBoard.Tests.csproj" />
+</Solution>

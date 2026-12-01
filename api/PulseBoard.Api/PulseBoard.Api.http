@@ -1,0 +1,6 @@
+@PulseBoard.Api_HostAddress = http://localhost:5188
+
+GET {{PulseBoard.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

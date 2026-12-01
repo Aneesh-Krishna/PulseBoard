@@ -1,0 +1,13 @@
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest   # Microsoft's official SQL Server image
+    container_name: pulseboard-sql                      # fixed name so you can refer to it
+    environment:
+      ACCEPT_EULA: "Y"                                  # required licence acceptance
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD}                 # read from .env
+    ports:
+      - "1433:1433"                                     # your machine's port : container's port
+    volumes:
+      - sqldata:/var/opt/mssql                          # where SQL Server keeps its files
+volumes:
+  sqldata:
