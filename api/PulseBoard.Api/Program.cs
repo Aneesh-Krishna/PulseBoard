@@ -3,12 +3,17 @@ using PulseBoard.Api.Tenancy;
 using PulseBoard.Data;
 using PulseBoard.Data.Seeding;
 using PulseBoard.Data.Tenancy;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+const string WebClientCors = "WebClient";
+
 
 // ── Services ──────────────────────────────────────────────────────────────
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(
+        new JsonStringEnumConverter(allowIntegerValues: false)));   // rejects "status": 99
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
@@ -18,6 +23,11 @@ builder.Services.AddHttpContextAccessor();
 // Scoped = one per HTTP request, the same lifetime as the DbContext.
 // dotnet ef also needs this registration: the DbContext constructor asks for it.
 builder.Services.AddScoped<ITenantProvider, HeaderTenantProvider>();
+
+builder.Services.AddCors(o => o.AddPolicy(WebClientCors, p => p
+    .WithOrigins("http://localhost:5173")                                // no trailing slash
+    .WithHeaders(HeaderTenantProvider.HeaderName, "Content-Type")
+    .WithMethods("GET", "PATCH")));
 
 // Stop early with a clear message instead of a vague SQL error later.
 // appsettings.json has "PulseBoardConnectionString": "", so check for empty, not only null.
@@ -49,6 +59,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseCors(WebClientCors);
 
 app.UseAuthorization();
 
