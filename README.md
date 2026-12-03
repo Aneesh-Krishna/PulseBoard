@@ -11,7 +11,7 @@ Each tenant sees live dashboards of only its own sales: KPIs, revenue trends, re
 [![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-CC2927?style=for-the-badge&logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 [![xUnit](https://img.shields.io/badge/Tests-xUnit-5E1F87?style=for-the-badge)](https://xunit.net/)
-[![React](https://img.shields.io/badge/React-19%20(planned)-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 
 [Features](#-features) •
 [Architecture](#-architecture) •
@@ -25,19 +25,19 @@ Each tenant sees live dashboards of only its own sales: KPIs, revenue trends, re
 ---
 
 > [!NOTE]
-> **Status: early development.** The data layer is complete: entities, migration, tenant query filters and a deterministic demo-data seeder. The dashboard REST endpoints, SignalR hub and React front end are next. See the [roadmap](#-roadmap).
+> **Status: early development.** The backend for the dashboard is done: data layer, tenant query filters with tests, seeder, and REST endpoints for KPIs, charts and orders. The React app shows live KPI tiles from the API. Filters, charts, the orders table and SignalR live updates are next. See the [roadmap](#-roadmap).
 
 ## ✨ Features
 
 | | Feature | Status |
 |---|---|:---:|
-| 🏢 | **Multi-tenancy by design.** EF Core global query filters scope every query to the current tenant, and a missing tenant matches no rows. | ✅ |
+| 🏢 | **Multi-tenancy by design.** EF Core global query filters scope every query to the current tenant, and a missing tenant matches no rows. Covered by tests. | ✅ |
 | 🌱 | **Realistic, reproducible demo data.** 2 tenants, 5 regions and about 5,000 orders over 90 days, from a fixed random seed. | ✅ |
 | ⚡ | **Pre-aggregated daily summaries** so charts read a small table instead of scanning every order. | ✅ |
 | 🗂️ | **Query-shaped indexes.** A composite `(TenantId, CreatedAt)` index and a tenant-first clustered key on summaries. | ✅ |
-| 📊 | **Dashboard API.** KPIs, sales by day, sales by region and paginated orders. | 🚧 |
+| 📊 | **Dashboard API.** KPIs and sales by day (filterable by date and region), sales by region, paginated and searchable orders, order status updates. | ✅ |
 | 🔴 | **Live updates.** New orders pushed to each tenant's dashboard over SignalR. | 🗓️ |
-| 🖥️ | **React dashboard.** TanStack Query, Zustand, Tailwind + shadcn/ui and ECharts. | 🗓️ |
+| 🖥️ | **React dashboard.** TanStack Query, Zustand, Tailwind + shadcn/ui and ECharts. KPI tiles are live; filters, charts and the orders table are next. | 🚧 |
 
 <sub>✅ done · 🚧 in progress · 🗓️ planned</sub>
 
@@ -66,16 +66,17 @@ flowchart LR
     DATA --> DB
 
     classDef planned stroke-dasharray: 5 5
-    class UI,HUB,SIM planned
+    class HUB,SIM planned
 ```
 
 <sub>Dashed boxes are planned and not built yet.</sub>
 
 | Project | Responsibility |
 |---|---|
-| [`api/PulseBoard.Api`](api/PulseBoard.Api) | ASP.NET Core host: DI wiring, OpenAPI, and the header-based tenant provider |
+| [`web/`](web) | React 19 + TypeScript (Vite): layout shell, typed API client, TanStack Query hooks, KPI tiles |
+| [`api/PulseBoard.Api`](api/PulseBoard.Api) | ASP.NET Core host: dashboard and orders controllers, CORS, OpenAPI, and the header-based tenant provider |
 | [`api/PulseBoard.Data`](api/PulseBoard.Data) | EF Core `DbContext`, entities, migrations, tenant query filters and the seeder |
-| [`api/PulseBoard.Tests`](api/PulseBoard.Tests) | xUnit test project |
+| [`api/PulseBoard.Tests`](api/PulseBoard.Tests) | xUnit tests proving tenant isolation (SQLite in memory, no Docker needed) |
 | [`docker-compose.yml`](docker-compose.yml) | SQL Server 2022 in a container, with a named volume for its data |
 
 ## 🚀 Quick start
@@ -132,11 +133,26 @@ dotnet run --project api/PulseBoard.Api
 
 The API listens on **http://localhost:5188**, and the OpenAPI document is at `/openapi/v1.json` in Development.
 
-### 5. Run the tests
+[`PulseBoard.Api.http`](api/PulseBoard.Api/PulseBoard.Api.http) has a request for every endpoint, for both tenants, plus the expected error cases. Run them from VS Code (REST Client) or Visual Studio.
+
+### 5. Run the web app
+
+```bash
+cd web
+cp .env.example .env.local   # points the app at http://localhost:5188
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**. The KPI tiles show the last 30 days for Acme Retail.
+
+### 6. Run the tests
 
 ```bash
 dotnet test api/PulseBoard.slnx
 ```
+
+The tests use SQLite in memory, so they don't need Docker or SQL Server.
 
 ## 🔐 How tenant isolation works
 
@@ -239,7 +255,7 @@ erDiagram
 - **Statuses** weighted at 70% Paid, 15% Shipped, 10% Pending and 5% Cancelled.
 - **Daily summaries** built from the generated orders in memory, so they always agree with the order table.
 
-A fixed random seed (`42`) means every rebuild produces the same data. Dates are relative to the day you seed.
+A fixed random seed (`42`) means every rebuild produces the same data. Dates count back from the moment you seed, so no seeded order is ever in the future.
 
 </details>
 
@@ -249,8 +265,11 @@ A fixed random seed (`42`) means every rebuild produces the same data. Dates are
 PulseBoard/
 ├── api/
 │   ├── PulseBoard.Api/
-│   │   ├── Tenancy/HeaderTenantProvider.cs   # reads X-Tenant-Id
-│   │   ├── Program.cs                        # DI, EF Core, seeding hooks
+│   │   ├── Controllers/                      # Dashboard and Orders endpoints
+│   │   ├── Dtos/                             # JSON shapes returned to the client
+│   │   ├── Tenancy/                          # HeaderTenantProvider, [RequireTenant]
+│   │   ├── Program.cs                        # DI, CORS, EF Core, seeding hooks
+│   │   ├── PulseBoard.Api.http               # sample requests for every endpoint
 │   │   └── appsettings.Development.example.json
 │   ├── PulseBoard.Data/
 │   │   ├── Entities/                         # Tenant, Region, Order, DailySummary
@@ -258,9 +277,14 @@ PulseBoard/
 │   │   ├── Seeding/DbSeeder.cs
 │   │   ├── Tenancy/ITenantProvider.cs
 │   │   └── PulseBoardDbContext.cs            # mappings and query filters
-│   ├── PulseBoard.Tests/
+│   ├── PulseBoard.Tests/                     # tenant isolation tests
 │   └── PulseBoard.slnx
-├── web/                                      # React app (coming soon)
+├── web/
+│   ├── src/
+│   │   ├── api/                              # fetch helper, DTO types, query hooks
+│   │   ├── components/                       # layout shell, KPI cards, shadcn/ui
+│   │   └── lib/                              # config (VITE_API_URL), utils
+│   └── .env.example
 ├── docker-compose.yml                        # SQL Server 2022
 └── .env.example
 ```
@@ -272,14 +296,15 @@ PulseBoard/
 - [x] Entities, initial migration and indexes
 - [x] Tenant query filters and the `X-Tenant-Id` provider
 - [x] Deterministic demo-data seeder
-- [ ] REST endpoints: KPIs, sales by day, sales by region, paginated orders, order status updates
-- [ ] CORS for the React dev server
-- [ ] Test proving one tenant can never read another's data
+- [x] REST endpoints: KPIs, sales by day, sales by region, paginated orders, order status updates
+- [x] CORS for the React dev server
+- [x] Test proving one tenant can never read another's data
 - [ ] SignalR hub with per-tenant groups
 - [ ] Background order simulator that pushes `orderCreated` events
 
 **Frontend**
-- [ ] Vite + React 19 + TypeScript, Tailwind and shadcn/ui layout shell
+- [x] Vite + React 19 + TypeScript, Tailwind and shadcn/ui layout shell
+- [x] Typed fetch helper, QueryClient setup and live KPI tiles
 - [ ] Zustand store for the tenant picker, date range and region filter
 - [ ] TanStack Query hooks, KPI cards, and an orders table with an optimistic status update
 - [ ] ECharts revenue-by-day and revenue-by-region charts

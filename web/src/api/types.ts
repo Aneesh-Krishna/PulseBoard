@@ -47,9 +47,10 @@ export interface PagedResult<T> {
     totalCount: number
 }
 
-// The query string shared by the three dashboard endpoints.
-// Both optional: the API defaults to the last 30 days.
-export interface DateRange {
+// The query string shared by the dashboard endpoints. All optional:
+// no dates → the API uses the last 30 days; no regionId → all regions.
+export interface DashboardFilters {
     from?: string // "yyyy-MM-dd"
     to?: string
+    regionId?: number // used by kpis and sales-by-day; sales-by-region ignores it
 }

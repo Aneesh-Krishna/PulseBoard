@@ -57,8 +57,12 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
-
-app.UseHttpsRedirection();
+else
+{
+    // Not in Development: the React dev server calls http://localhost:5188, and
+    // a browser fails a CORS preflight that gets redirected to https.
+    app.UseHttpsRedirection();
+}
 
 app.UseCors(WebClientCors);
 

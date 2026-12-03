@@ -86,8 +86,10 @@ public static class DbSeeder
     {
         var rng = new Random(RandomSeed);
 
-        // Read "today" once, so a run that crosses midnight stays consistent.
-        var today = DateTime.UtcNow.Date; // Kind = Utc
+        // Read "now" once, so the whole run uses the same reference point.
+        // Orders go BACK from now, never forward: an order stamped later today
+        // would sort above the live orders the simulator creates on Day 3.
+        var now = DateTime.UtcNow; // Kind = Utc
 
         var orders = new List<Order>();
 
@@ -108,7 +110,8 @@ public static class DbSeeder
                         // Id: identity column, so don't set it.
                         TenantId = tenantId,
                         RegionId = region.Id, // real value after the first SaveChanges
-                        CreatedAt = today.AddDays(-day).AddMinutes(rng.Next(1440)),
+                        // "day" whole days back, then up to 24 h further back.
+                        CreatedAt = now.AddDays(-day).AddMinutes(-rng.Next(1440)),
                         Amount = Math.Round((decimal)(100 + rng.NextDouble() * 4900), 2),
                         Status = PickStatus(rng),
                     });

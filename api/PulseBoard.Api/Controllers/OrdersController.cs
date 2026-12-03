@@ -18,12 +18,13 @@ public class OrdersController(PulseBoardDbContext db) : ControllerBase
 {
     private const int MaxPageSize = 100;
 
-    // GET api/orders?page=2&pageSize=10&status=Pending
+    // GET api/orders?page=2&pageSize=10&status=Pending&search=mumbai
     [HttpGet]
     public async Task<ActionResult<PagedResult<OrderDto>>> GetOrders(
         int page = 1,
         int pageSize = 20,
         OrderStatus? status = null, // "?status=Foo" → automatic 400 from [ApiController]
+        string? search = null,
         CancellationToken ct = default)
     {
         // Clamp instead of rejecting: page=0 → 1, pageSize=5000 → 100.
@@ -36,6 +37,17 @@ public class OrdersController(PulseBoardDbContext db) : ControllerBase
 
         if (status is { } wanted)
             query = query.Where(o => o.Status == wanted);
+
+        // Search: a number finds that order id ("1042"); anything else matches
+        // the region name ("mum" → Mumbai). Contains becomes LIKE '%mum%', and
+        // the column's default collation makes it case-insensitive.
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = int.TryParse(term, out var orderId)
+                ? query.Where(o => o.Id == orderId)
+                : query.Where(o => o.Region.Name.Contains(term));
+        }
 
         // Total BEFORE Skip/Take, so the UI can show "page 2 of 37".
         int totalCount = await query.CountAsync(ct);
