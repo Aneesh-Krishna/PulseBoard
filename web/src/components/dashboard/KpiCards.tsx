@@ -3,17 +3,11 @@ import { Clock, IndianRupee, Receipt, ShoppingCart, TriangleAlert } from "lucide
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatCurrency, formatInteger } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { useDashboardFilters } from "@/stores/dashboardStore"
 import { useKpis } from "@/api/dashboard"
 import type { KpiDto } from "@/api/types"
-
-// Created once, not on every render. The seed data is Indian (en-IN, INR);
-// the locale will come from the tenant later.
-const currency = new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-})
-const integer = new Intl.NumberFormat("en-IN")
 
 interface Tile {
     key: keyof KpiDto // a typo such as "totalRevenu" is a compile error
@@ -23,15 +17,16 @@ interface Tile {
 }
 
 const tiles: Tile[] = [
-    { key: "totalRevenue", label: "Total revenue", icon: IndianRupee, format: (n) => currency.format(n) },
-    { key: "orderCount", label: "Orders", icon: ShoppingCart, format: (n) => integer.format(n) },
-    { key: "averageOrderValue", label: "Average order value", icon: Receipt, format: (n) => currency.format(n) },
-    { key: "pendingOrders", label: "Pending orders", icon: Clock, format: (n) => integer.format(n) },
+    { key: "totalRevenue", label: "Total revenue", icon: IndianRupee, format: formatCurrency },
+    { key: "orderCount", label: "Orders", icon: ShoppingCart, format: formatInteger },
+    { key: "averageOrderValue", label: "Average order value", icon: Receipt, format: formatCurrency },
+    { key: "pendingOrders", label: "Pending orders", icon: Clock, format: formatInteger },
 ]
 
 export function KpiCards() {
-    // No range passed → the API uses the last 30 days.
-    const { data, isPending, isError, error, refetch, isFetching } = useKpis()
+    // from + to + regionId as one object (useShallow inside; see dashboardStore.ts).
+    const filters = useDashboardFilters()
+    const { data, isPending, isError, error, refetch, isFetching, isPlaceholderData } = useKpis(filters)
 
     // 1. Error: the API is down, CORS blocked it, or apiGet threw on a non-2xx status.
     if (isError) {
@@ -49,7 +44,14 @@ export function KpiCards() {
     }
 
     return (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        // Dimmed while the numbers are the previous filter's (see placeholderData in useKpis).
+        <div
+            className={cn(
+                "grid gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-4",
+                isPlaceholderData && "opacity-50",
+            )}
+            aria-busy={isPlaceholderData}
+        >
             {tiles.map(({ key, label, icon: Icon, format }) => (
                 <Card key={key}>
                     <CardHeader className="flex flex-row items-center justify-between">

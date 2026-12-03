@@ -305,9 +305,9 @@ PulseBoard/
 **Frontend**
 - [x] Vite + React 19 + TypeScript, Tailwind and shadcn/ui layout shell
 - [x] Typed fetch helper, QueryClient setup and live KPI tiles
-- [ ] Zustand store for the tenant picker, date range and region filter
-- [ ] TanStack Query hooks, KPI cards, and an orders table with an optimistic status update
-- [ ] ECharts revenue-by-day and revenue-by-region charts
+- [x] Zustand store for the tenant picker, date range and region filter
+- [x] TanStack Query hooks, KPI cards, and an orders table with an optimistic status update
+- [x] ECharts revenue-by-day and revenue-by-region charts
 - [ ] Live updates from SignalR written into the query cache
 - [ ] Storybook stories for the KPI card
 

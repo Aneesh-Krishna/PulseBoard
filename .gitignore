@@ -486,5 +486,5 @@ $RECYCLE.BIN/
 
 
 .env
-Onboarding Learning Project*.md
+# Onboarding Learning Project*.md
 appsettings.Development.json

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Activity, LayoutDashboard, Settings, ShoppingCart } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { TenantPicker } from "./TenantPicker"
 
 const navItems = [
     { label: "Dashboard", icon: LayoutDashboard, active: true },
@@ -50,8 +51,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
             <div className="flex min-w-0 flex-1 flex-col">
                 <header className="flex h-14 items-center justify-between border-b px-6">
                     <h1 className="text-lg font-semibold">{title}</h1>
-                    {/* The tenant picker goes here on Day 2. */}
-                    <span className="text-sm text-muted-foreground">Acme Retail</span>
+                    <TenantPicker />
                 </header>
                 <main className="flex-1 p-6">{children}</main>
             </div>

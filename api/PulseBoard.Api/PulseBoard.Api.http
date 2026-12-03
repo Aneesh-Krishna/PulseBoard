@@ -86,3 +86,6 @@ X-Tenant-Id: {{acme}}
 Content-Type: application/json
 
 {}
+
+### Regions (shared lookup data, no tenant header needed)
+GET {{host}}/api/regions

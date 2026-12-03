@@ -1,11 +1,21 @@
 import { API_URL } from "@/lib/config"
 
-// Hardcoded for today: Acme Retail (DbSeeder.AcmeTenantId).
-// On Day 2 this moves to a Zustand store so the user can switch tenants.
-export const TENANT_ID = "11111111-1111-1111-1111-111111111111"
-
 // Values allowed in a query string. undefined means "leave this one out".
 export type QueryParams = Record<string, string | number | boolean | undefined>
+
+export interface RequestOptions {
+    /**
+     * Sent as the X-Tenant-Id header. Required on purpose: pass null only for
+     * shared lookup data such as /api/regions, so forgetting it is a compile error.
+     * The hook that builds the query key passes this value too, so the
+     * key and the header always name the same tenant.
+     */
+    tenantId: string | null
+    params?: QueryParams
+    signal?: AbortSignal // lets TanStack Query cancel a request nobody needs any more
+}
+
+type HttpMethod = "GET" | "PATCH"
 
 /**
  * Thrown for any non-2xx response. TanStack Query catches it and puts it
@@ -29,10 +39,27 @@ export class ApiError extends Error {
  * <T> is the type you promise the JSON has, e.g. apiGet<KpiDto>(...).
  * TypeScript can't check that at runtime; it trusts types.ts to match the C# DTO.
  */
-export async function apiGet<T>(
+export function apiGet<T>(path: string, options: RequestOptions): Promise<T> {
+    return request<T>("GET", path, options)
+}
+
+/**
+ * PATCH with a JSON body, e.g. apiPatch<OrderDto>("/api/orders/42/status", { status: "Paid" }, ...).
+ * Used by mutations (useMutation), never by queries.
+ */
+export function apiPatch<T>(path: string, body: unknown, options: RequestOptions): Promise<T> {
+    return request<T>("PATCH", path, options, body)
+}
+
+/**
+ * The one place that talks to fetch(). apiGet and apiPatch are thin wrappers,
+ * so the URL building, tenant header and error handling exist only once.
+ */
+async function request<T>(
+    method: HttpMethod,
     path: string,
-    params?: QueryParams,
-    signal?: AbortSignal,
+    { tenantId, params, signal }: RequestOptions,
+    body?: unknown,
 ): Promise<T> {
     // URL + searchParams handle encoding ("&", spaces, ...), so we never
     // build "?a=b&c=d" by hand.
@@ -41,14 +68,23 @@ export async function apiGet<T>(
         if (value !== undefined) url.searchParams.set(key, String(value))
     }
 
+    const headers: Record<string, string> = { Accept: "application/json" }
+    if (tenantId !== null) {
+        headers["X-Tenant-Id"] = tenantId // must match HeaderTenantProvider.HeaderName
+    }
+    if (body !== undefined) {
+        // Without this, ASP.NET Core answers 415 Unsupported Media Type.
+        // It is also why the CORS policy in Program.cs allows "Content-Type".
+        headers["Content-Type"] = "application/json"
+    }
+
     // fetch() only rejects on network errors (API not running, CORS blocked).
     // A 400 or 500 still "succeeds", which is why we check res.ok below.
     const res = await fetch(url, {
-        headers: {
-            Accept: "application/json",
-            "X-Tenant-Id": TENANT_ID, // must match HeaderTenantProvider.HeaderName
-        },
-        signal, // lets TanStack Query cancel a request nobody needs any more
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
     })
 
     if (!res.ok) {
