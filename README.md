@@ -25,7 +25,7 @@ Each tenant sees live dashboards of only its own sales: KPIs, revenue trends, re
 ---
 
 > [!NOTE]
-> **Status: early development.** The backend for the dashboard is done: data layer, tenant query filters with tests, seeder, and REST endpoints for KPIs, charts and orders. The React app shows live KPI tiles from the API. Filters, charts, the orders table and SignalR live updates are next. See the [roadmap](#-roadmap).
+> **Status: the 3-day version is complete.** Backend (data layer, tenant query filters with tests, seeder, REST endpoints), the React dashboard (filters, KPI tiles, charts, orders table with an optimistic status update), live orders over SignalR, and Storybook stories for the KPI cards. Login, the map, GraphQL, i18n and gRPC come later. See the [roadmap](#-roadmap).
 
 ## ✨ Features
 
@@ -36,8 +36,9 @@ Each tenant sees live dashboards of only its own sales: KPIs, revenue trends, re
 | ⚡ | **Pre-aggregated daily summaries** so charts read a small table instead of scanning every order. | ✅ |
 | 🗂️ | **Query-shaped indexes.** A composite `(TenantId, CreatedAt)` index and a tenant-first clustered key on summaries. | ✅ |
 | 📊 | **Dashboard API.** KPIs and sales by day (filterable by date and region), sales by region, paginated and searchable orders, order status updates. | ✅ |
-| 🔴 | **Live updates.** New orders pushed to each tenant's dashboard over SignalR. | 🗓️ |
-| 🖥️ | **React dashboard.** TanStack Query, Zustand, Tailwind + shadcn/ui and ECharts. KPI tiles are live; filters, charts and the orders table are next. | 🚧 |
+| 🔴 | **Live updates.** A background simulator creates orders and SignalR pushes each one to its own tenant's group only. The browser batches them every 2 s and writes them straight into the query cache. | ✅ |
+| 🖥️ | **React dashboard.** TanStack Query, Zustand, Tailwind + shadcn/ui and ECharts: date and region filters, KPI tiles, two charts (lazy-loaded) and a paged orders table with an optimistic status update. | ✅ |
+| 📚 | **Storybook.** Stories for every state of the KPI cards: normal, loading, error, retrying, refreshing and empty. | ✅ |
 
 <sub>✅ done · 🚧 in progress · 🗓️ planned</sub>
 
@@ -64,17 +65,12 @@ flowchart LR
     SIM --> DATA
     SIM -.-> HUB
     DATA --> DB
-
-    classDef planned stroke-dasharray: 5 5
-    class HUB,SIM planned
 ```
-
-<sub>Dashed boxes are planned and not built yet.</sub>
 
 | Project | Responsibility |
 |---|---|
-| [`web/`](web) | React 19 + TypeScript (Vite): layout shell, typed API client, TanStack Query hooks, KPI tiles |
-| [`api/PulseBoard.Api`](api/PulseBoard.Api) | ASP.NET Core host: dashboard and orders controllers, CORS, OpenAPI, and the header-based tenant provider |
+| [`web/`](web) | React 19 + TypeScript (Vite): layout shell, typed API client, TanStack Query hooks, Zustand filters, ECharts, the SignalR client, Storybook |
+| [`api/PulseBoard.Api`](api/PulseBoard.Api) | ASP.NET Core host: dashboard and orders controllers, the SignalR hub, the order simulator, CORS, OpenAPI, and the header-based tenant provider |
 | [`api/PulseBoard.Data`](api/PulseBoard.Data) | EF Core `DbContext`, entities, migrations, tenant query filters and the seeder |
 | [`api/PulseBoard.Tests`](api/PulseBoard.Tests) | xUnit tests proving tenant isolation (SQLite in memory, no Docker needed) |
 | [`docker-compose.yml`](docker-compose.yml) | SQL Server 2022 in a container, with a named volume for its data |
@@ -133,6 +129,8 @@ dotnet run --project api/PulseBoard.Api
 
 The API listens on **http://localhost:5188**, and the OpenAPI document is at `/openapi/v1.json` in Development.
 
+The order simulator starts with it and logs a line for every order it creates, every 3 to 5 seconds. To switch it off, set `"Simulator": { "Enabled": false }` in `appsettings.Development.json`.
+
 [`PulseBoard.Api.http`](api/PulseBoard.Api/PulseBoard.Api.http) has a request for every endpoint, for both tenants, plus the expected error cases. Run them from VS Code (REST Client) or Visual Studio.
 
 ### 5. Run the web app
@@ -144,15 +142,53 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**. The KPI tiles show the last 30 days for Acme Retail.
+Open **http://localhost:5173**. The dashboard shows the last 30 days for Acme Retail, and the **Live** badge in the header turns green once the SignalR connection is up.
 
-### 6. Run the tests
+To see tenant isolation live, open two windows on Acme Retail and a third switched to Globex Foods. New orders appear in both Acme windows and never in the Globex one.
+
+### 6. Browse the components in Storybook
+
+```bash
+cd web
+npm run storybook
+```
+
+Open **http://localhost:6006** to see every state of the KPI cards, without the API running.
+
+### 7. Run the tests
 
 ```bash
 dotnet test api/PulseBoard.slnx
 ```
 
 The tests use SQLite in memory, so they don't need Docker or SQL Server.
+
+## 🔴 How live updates work
+
+```mermaid
+sequenceDiagram
+    participant S as OrderSimulator
+    participant Db as SQL Server
+    participant H as DashboardHub
+    participant B as Browser (Acme)
+    participant Q as TanStack Query cache
+
+    B->>H: connect /hubs/dashboard?tenantId=1111...
+    H-->>B: joined group "tenant-1111..."
+    loop every 3–5 s
+        S->>Db: INSERT order + update DailySummary (one transaction)
+        S->>H: Clients.Group("tenant-{id}").OrderCreated(...)
+        H-->>B: orderCreated (only that tenant's group)
+    end
+    Note over B: buffered, applied every 2 s
+    B->>Q: setQueryData: orders page 1 + KPI totals
+    B->>Q: invalidateQueries: both charts refetch
+```
+
+- **Batching.** Events wait in a buffer and are applied every 2 seconds, so a burst of orders is one cache update and one re-render.
+- **Patch or refetch.** The orders table and KPIs are patched in place, with no request. The charts are invalidated instead, so the server stays the only place that aggregates them.
+- **Reconnects.** The client reconnects automatically and refetches afterwards, because events sent while it was offline are lost.
+- **Background work has no tenant.** The simulator runs outside any HTTP request, so the tenant filter would match nothing. It is the one place that uses `IgnoreQueryFilters()`, with the tenant checked explicitly.
 
 ## 🔐 How tenant isolation works
 
@@ -267,8 +303,10 @@ PulseBoard/
 │   ├── PulseBoard.Api/
 │   │   ├── Controllers/                      # Dashboard and Orders endpoints
 │   │   ├── Dtos/                             # JSON shapes returned to the client
+│   │   ├── Hubs/                             # DashboardHub (SignalR, tenant groups)
+│   │   ├── Simulation/                       # OrderSimulator (BackgroundService)
 │   │   ├── Tenancy/                          # HeaderTenantProvider, [RequireTenant]
-│   │   ├── Program.cs                        # DI, CORS, EF Core, seeding hooks
+│   │   ├── Program.cs                        # DI, CORS, SignalR, EF Core, seeding hooks
 │   │   ├── PulseBoard.Api.http               # sample requests for every endpoint
 │   │   └── appsettings.Development.example.json
 │   ├── PulseBoard.Data/
@@ -280,10 +318,13 @@ PulseBoard/
 │   ├── PulseBoard.Tests/                     # tenant isolation tests
 │   └── PulseBoard.slnx
 ├── web/
+│   ├── .storybook/                           # Storybook config (loads the app's CSS)
 │   ├── src/
-│   │   ├── api/                              # fetch helper, DTO types, query hooks
-│   │   ├── components/                       # layout shell, KPI cards, shadcn/ui
-│   │   └── lib/                              # config (VITE_API_URL), utils
+│   │   ├── api/                              # fetch helper, DTO types, query hooks, live cache patching
+│   │   ├── components/                       # layout, dashboard, charts, orders, shadcn/ui, *.stories.tsx
+│   │   ├── hooks/                            # useLiveOrders (SignalR), useDebouncedValue
+│   │   ├── stores/                           # Zustand dashboard store
+│   │   └── lib/                              # config (VITE_API_URL), formatting, dates
 │   └── .env.example
 ├── docker-compose.yml                        # SQL Server 2022
 └── .env.example
@@ -299,8 +340,8 @@ PulseBoard/
 - [x] REST endpoints: KPIs, sales by day, sales by region, paginated orders, order status updates
 - [x] CORS for the React dev server
 - [x] Test proving one tenant can never read another's data
-- [ ] SignalR hub with per-tenant groups
-- [ ] Background order simulator that pushes `orderCreated` events
+- [x] SignalR hub with per-tenant groups
+- [x] Background order simulator that pushes `orderCreated` events
 
 **Frontend**
 - [x] Vite + React 19 + TypeScript, Tailwind and shadcn/ui layout shell
@@ -308,8 +349,9 @@ PulseBoard/
 - [x] Zustand store for the tenant picker, date range and region filter
 - [x] TanStack Query hooks, KPI cards, and an orders table with an optimistic status update
 - [x] ECharts revenue-by-day and revenue-by-region charts
-- [ ] Live updates from SignalR written into the query cache
-- [ ] Storybook stories for the KPI card
+- [x] Live updates from SignalR written into the query cache, batched every 2 s
+- [x] Storybook stories for the KPI card
+- [x] Charts lazy-loaded with `React.lazy` + `Suspense` (ECharts is no longer in the main bundle)
 
 **Later**
 - [ ] Mapbox map of regional sales
