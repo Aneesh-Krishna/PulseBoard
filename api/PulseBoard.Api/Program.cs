@@ -1,4 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using PulseBoard.Api.Hubs;
+using PulseBoard.Api.Simulation;
 using PulseBoard.Api.Tenancy;
 using PulseBoard.Data;
 using PulseBoard.Data.Seeding;
@@ -24,10 +26,27 @@ builder.Services.AddHttpContextAccessor();
 // dotnet ef also needs this registration: the DbContext constructor asks for it.
 builder.Services.AddScoped<ITenantProvider, HeaderTenantProvider>();
 
+// SignalR has its own JSON settings: AddJsonOptions above does NOT apply to it.
+// Without this converter, "status" would reach the browser as 0 instead of "Pending".
+// (camelCase property names are already SignalR's default.)
+builder.Services.AddSignalR()
+    .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
 builder.Services.AddCors(o => o.AddPolicy(WebClientCors, p => p
     .WithOrigins("http://localhost:5173")                                // no trailing slash
-    .WithHeaders(HeaderTenantProvider.HeaderName, "Content-Type")
-    .WithMethods("GET", "PATCH")));
+    // The last two are sent by the SignalR client on POST /hubs/dashboard/negotiate.
+    .WithHeaders(HeaderTenantProvider.HeaderName, "Content-Type", "X-Requested-With", "X-SignalR-User-Agent")
+    .WithMethods("GET", "PATCH", "POST")
+    // The SignalR client sends negotiate with credentials (withCredentials defaults
+    // to true), which the browser only accepts with this. It also needs the explicit
+    // origin above: credentials are never allowed with "*". Cookie login will need it too.
+    .AllowCredentials()));
+
+// The order simulator. A setting, so it can be switched off while working on something else.
+if (builder.Configuration.GetValue("Simulator:Enabled", true))
+{
+    builder.Services.AddHostedService<OrderSimulator>();
+}
 
 // Stop early with a clear message instead of a vague SQL error later.
 // appsettings.json has "PulseBoardConnectionString": "", so check for empty, not only null.
@@ -69,5 +88,8 @@ app.UseCors(WebClientCors);
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Live updates. The WebSocket itself isn't subject to CORS; the negotiate POST before it is.
+app.MapHub<DashboardHub>("/hubs/dashboard");
 
 app.Run();

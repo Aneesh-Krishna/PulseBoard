@@ -44,6 +44,12 @@ export interface OrderDto {
     status: OrderStatus
 }
 
+// Pushed by the SignalR hub as "orderCreated" (OrderCreatedEvent in C#).
+// An OrderDto plus regionId, which the KPI patch needs for the region filter.
+export interface OrderCreatedEvent extends OrderDto {
+    regionId: number
+}
+
 // Body of PATCH /api/orders/{id}/status (UpdateOrderStatusRequest in C#).
 export interface UpdateOrderStatusRequest {
     status: OrderStatus

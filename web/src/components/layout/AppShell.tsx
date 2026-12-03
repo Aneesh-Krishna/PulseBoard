@@ -18,7 +18,14 @@ const navItems = [
  *  │          │ main (children)          │
  *  └──────────┴──────────────────────────┘
  */
-export function AppShell({ title, children }: { title: string; children: ReactNode }) {
+interface AppShellProps {
+    title: string
+    /** Shown in the header, left of the tenant picker (e.g. the live-updates badge). */
+    actions?: ReactNode
+    children: ReactNode
+}
+
+export function AppShell({ title, actions, children }: AppShellProps) {
     return (
         <div className="flex min-h-screen bg-background text-foreground">
             {/* Sidebar: hidden on small screens, shown from md (768px) up. */}
@@ -51,7 +58,10 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
             <div className="flex min-w-0 flex-1 flex-col">
                 <header className="flex h-14 items-center justify-between border-b px-6">
                     <h1 className="text-lg font-semibold">{title}</h1>
-                    <TenantPicker />
+                    <div className="flex items-center gap-3">
+                        {actions}
+                        <TenantPicker />
+                    </div>
                 </header>
                 <main className="flex-1 p-6">{children}</main>
             </div>

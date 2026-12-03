@@ -14,3 +14,9 @@ public record UpdateOrderStatusRequest(OrderStatus? Status);
 
 // Shared lookup data for the region dropdown: GET api/regions.
 public record RegionDto(int Id, string Name);
+
+// Pushed over SignalR ("orderCreated") when the simulator saves a new order.
+// OrderDto's fields, so the client can put it straight into the orders table,
+// plus RegionId, so the client can check it against the KPI region filter.
+public record OrderCreatedEvent(
+    int Id, int RegionId, string RegionName, decimal Amount, OrderStatus Status, DateTime CreatedAt);
