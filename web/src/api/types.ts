@@ -1,0 +1,55 @@
+// TypeScript copies of the C# DTOs in api/PulseBoard.Api/Dtos/DashboardDtos.cs.
+// ASP.NET Core sends JSON in camelCase, so TotalRevenue becomes totalRevenue.
+//
+// How C# types arrive in JSON:
+//   decimal, int  → number
+//   DateOnly      → string "2026-11-30"
+//   DateTime      → string "2026-11-30T14:05:00Z" (ISO 8601)
+//   enum          → string "Paid" (because of JsonStringEnumConverter in Program.cs)
+// If you change a DTO in C#, change it here too.
+
+// A union of string literals instead of a TS enum: "erasableSyntaxOnly" in
+// tsconfig.app.json forbids enums, and a union already gives autocomplete.
+export type OrderStatus = "Pending" | "Paid" | "Shipped" | "Cancelled"
+
+export interface KpiDto {
+    totalRevenue: number
+    orderCount: number
+    averageOrderValue: number
+    pendingOrders: number
+}
+
+export interface DailySalesDto {
+    date: string // DateOnly, "yyyy-MM-dd"
+    revenue: number
+    orderCount: number
+}
+
+export interface RegionSalesDto {
+    regionId: number
+    regionName: string
+    revenue: number
+    orderCount: number
+}
+
+export interface OrderDto {
+    id: number
+    createdAt: string // DateTime in UTC, ends in "Z"
+    regionName: string
+    amount: number
+    status: OrderStatus
+}
+
+export interface PagedResult<T> {
+    items: T[]
+    page: number
+    pageSize: number
+    totalCount: number
+}
+
+// The query string shared by the three dashboard endpoints.
+// Both optional: the API defaults to the last 30 days.
+export interface DateRange {
+    from?: string // "yyyy-MM-dd"
+    to?: string
+}
